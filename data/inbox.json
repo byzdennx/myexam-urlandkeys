@@ -1,0 +1,18 @@
+[
+  {
+    "id": "req-seed-001",
+    "nama_sekolah": "SMA Negeri 3 Cendekia",
+    "url_server": "https://exam.sman3cendekia.sch.id",
+    "access_code": "MYX-3C9D2E7F",
+    "created_at": "2026-12-08T10:15:00.000Z",
+    "status": "pending"
+  },
+  {
+    "id": "req-seed-002",
+    "nama_sekolah": "SMK Telkom Bhakti",
+    "url_server": "https://cbt.smktelkombhakti.sch.id",
+    "access_code": "MYX-7H5K8P1M",
+    "created_at": "2026-12-08T11:30:00.000Z",
+    "status": "pending"
+  }
+]

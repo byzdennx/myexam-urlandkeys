@@ -5,13 +5,24 @@ export interface SchoolEntry {
   active: boolean;
 }
 
-export interface ExportFiles {
-  schoolsJson: string;
-  apiViewsTs: string;
-  vercelJson: string;
-  directoryLibTs: string;
+export interface InboxEntry {
+  id: string;
+  nama_sekolah: string;
+  url_server: string;
+  access_code: string;
+  created_at: string;
+  status: 'pending' | 'added';
 }
 
-export type NavSection = 'directory' | 'tester' | 'deploy';
+export interface ExportFiles {
+  schoolsJson: string;
+  inboxJson: string;
+  railwayJson: string;
+  serverTs: string;
+}
+
+export type NavSection = 'directory' | 'inbox' | 'tester' | 'deploy';
 
 export type StatusFilter = 'all' | 'active' | 'inactive';
+
+export type InboxFilter = 'all' | 'pending' | 'added';

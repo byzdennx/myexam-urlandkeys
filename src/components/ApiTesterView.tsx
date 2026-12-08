@@ -22,10 +22,8 @@ export function ApiTesterView({ schools, initialKey }: ApiTesterViewProps) {
   const [response, setResponse] = useState<TestResponse | null>(null);
   const [copiedCurl, setCopiedCurl] = useState(false);
 
-  const runRequest = async (keyValue: string) => {
+  const runGetPath = async (requestPath: string) => {
     setLoading(true);
-    const encoded = encodeURIComponent(keyValue);
-    const requestPath = `/api/views?keys=${encoded}`;
     const start = performance.now();
     try {
       const res = await fetch(requestPath, {
@@ -63,18 +61,23 @@ export function ApiTesterView({ schools, initialKey }: ApiTesterViewProps) {
     }
   };
 
+  const runViewsRequest = (keyValue: string) => {
+    const encoded = encodeURIComponent(keyValue);
+    void runGetPath(`/api/views?keys=${encoded}`);
+  };
+
   useEffect(() => {
     setKeysParam(initialKey);
-    void runRequest(initialKey);
+    runViewsRequest(initialKey);
   }, [initialKey]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    void runRequest(keysParam);
+    runViewsRequest(keysParam);
   };
 
   const activeSamples = schools.filter((s) => s.active).slice(0, 3);
-  const currentCurl = `curl -i "${typeof window !== 'undefined' ? window.location.origin : ''}/api/views?keys=${encodeURIComponent(keysParam)}"`;
+  const currentCurl = `curl -i "${response?.requestUrl || `${typeof window !== 'undefined' ? window.location.origin : ''}/api/views?keys=${encodeURIComponent(keysParam)}`}"`;
 
   const handleCopyCurl = async () => {
     try {
@@ -91,11 +94,11 @@ export function ApiTesterView({ schools, initialKey }: ApiTesterViewProps) {
       {/* Request Builder */}
       <section className="rounded-lg border border-slate-200 bg-white p-6">
         <h2 className="text-base font-semibold text-slate-900">
-          Simulasi Request Klien MyExam Student
+          Simulasi Request API Backend Railway
         </h2>
         <p className="mt-1 text-sm text-slate-600">
-          Uji langsung kontrak endpoint <code className="font-mono text-xs text-slate-900">GET /api/views</code>{' '}
-          dengan parameter <code className="font-mono text-xs text-slate-900">keys</code> kosong maupun spesifik.
+          Uji langsung endpoint <code className="font-mono text-xs text-slate-900">GET /api/views</code> untuk
+          MyExam Student maupun <code className="font-mono text-xs text-slate-900">GET /api/inbox</code>.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-3 sm:flex-row">
@@ -133,11 +136,18 @@ export function ApiTesterView({ schools, initialKey }: ApiTesterViewProps) {
             type="button"
             onClick={() => {
               setKeysParam('');
-              void runRequest('');
+              runViewsRequest('');
             }}
             className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap"
           >
-            ?keys= (Semua aktif)
+            /api/views?keys=
+          </button>
+          <button
+            type="button"
+            onClick={() => void runGetPath('/api/inbox')}
+            className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap"
+          >
+            GET /api/inbox
           </button>
           {activeSamples.map((sample) => (
             <button
@@ -145,31 +155,18 @@ export function ApiTesterView({ schools, initialKey }: ApiTesterViewProps) {
               type="button"
               onClick={() => {
                 setKeysParam(sample.access_key);
-                void runRequest(sample.access_key);
+                runViewsRequest(sample.access_key);
               }}
               className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap"
             >
               {sample.access_key}
             </button>
           ))}
-          {activeSamples[0] && (
-            <button
-              type="button"
-              onClick={() => {
-                const lower = activeSamples[0].access_key.toLowerCase();
-                setKeysParam(lower);
-                void runRequest(lower);
-              }}
-              className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap"
-            >
-              {activeSamples[0].access_key.toLowerCase()} (huruf kecil)
-            </button>
-          )}
           <button
             type="button"
             onClick={() => {
               setKeysParam('MYX-TIDAKADA');
-              void runRequest('MYX-TIDAKADA');
+              runViewsRequest('MYX-TIDAKADA');
             }}
             className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-red-700 transition-colors hover:bg-red-50 whitespace-nowrap"
           >

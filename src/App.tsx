@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CloudUpload, Database, Menu, Plus, Terminal, X } from 'lucide-react';
+import { Database, Inbox, Menu, Plus, Server, Terminal, X } from 'lucide-react';
 import { ApiTesterView } from './components/ApiTesterView';
 import { DirectoryView } from './components/DirectoryView';
+import { InboxView } from './components/InboxView';
+import { RailwayDeployView } from './components/RailwayDeployView';
 import { DeleteSchoolModal, SchoolModal } from './components/SchoolModal';
-import { VercelDeployView } from './components/VercelDeployView';
-import type { NavSection, SchoolEntry } from './types';
+import type { InboxEntry, NavSection, SchoolEntry } from './types';
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: typeof Database }[] = [
   { id: 'directory', label: 'Direktori Sekolah', icon: Database },
+  { id: 'inbox', label: 'Inbox Permintaan', icon: Inbox },
   { id: 'tester', label: 'Uji Endpoint API', icon: Terminal },
-  { id: 'deploy', label: 'Deploy Vercel', icon: CloudUpload },
+  { id: 'deploy', label: 'Deploy Railway', icon: Server },
 ];
 
 export default function App() {
@@ -19,11 +21,18 @@ export default function App() {
   const [schools, setSchools] = useState<SchoolEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
+
+  const [inbox, setInbox] = useState<InboxEntry[]>([]);
+  const [inboxLoading, setInboxLoading] = useState(true);
+  const [inboxError, setInboxError] = useState<string | null>(null);
+  const [approvingId, setApprovingId] = useState<string | null>(null);
+
   const [syncVersion, setSyncVersion] = useState(0);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'create' | 'edit'>('create');
   const [editingEntry, setEditingEntry] = useState<SchoolEntry | null>(null);
+  const [pendingInboxId, setPendingInboxId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
@@ -47,13 +56,34 @@ export default function App() {
     }
   }, []);
 
+  const loadInbox = useCallback(async () => {
+    setInboxLoading(true);
+    setInboxError(null);
+    try {
+      const res = await fetch('/api/inbox');
+      if (!res.ok) {
+        throw new Error('Gagal memuat data inbox dari server.');
+      }
+      const data: InboxEntry[] = await res.json();
+      setInbox(data);
+    } catch (err) {
+      setInboxError(err instanceof Error ? err.message : 'Terjadi kesalahan saat memuat inbox.');
+    } finally {
+      setInboxLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadSchools();
-  }, [loadSchools]);
+    void loadInbox();
+  }, [loadSchools, loadInbox]);
+
+  const pendingInboxCount = inbox.filter((item) => item.status === 'pending').length;
 
   const handleOpenCreate = () => {
     setModalMode('create');
     setEditingEntry(null);
+    setPendingInboxId(null);
     setModalError(null);
     setModalOpen(true);
   };
@@ -61,6 +91,20 @@ export default function App() {
   const handleOpenEdit = (entry: SchoolEntry) => {
     setModalMode('edit');
     setEditingEntry(entry);
+    setPendingInboxId(null);
+    setModalError(null);
+    setModalOpen(true);
+  };
+
+  const handleEditAndApproveInbox = (item: InboxEntry) => {
+    setModalMode('create');
+    setEditingEntry({
+      access_key: item.access_code,
+      school_name: item.nama_sekolah,
+      url: item.url_server,
+      active: true,
+    });
+    setPendingInboxId(item.id);
     setModalError(null);
     setModalOpen(true);
   };
@@ -69,6 +113,29 @@ export default function App() {
     setSubmitting(true);
     setModalError(null);
     try {
+      if (pendingInboxId) {
+        const res = await fetch(`/api/inbox/${encodeURIComponent(pendingInboxId)}/approve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            access_code: entry.access_key,
+            nama_sekolah: entry.school_name,
+            url_server: entry.url,
+            active: entry.active,
+          }),
+        });
+        const payload = await res.json();
+        if (!res.ok) {
+          setModalError(payload?.error || 'Gagal menambahkan sekolah dari inbox.');
+          return;
+        }
+        setModalOpen(false);
+        setPendingInboxId(null);
+        await Promise.all([loadSchools(), loadInbox()]);
+        setSyncVersion((v) => v + 1);
+        return;
+      }
+
       const isEdit = modalMode === 'edit' && originalKey;
       const endpoint = isEdit
         ? `/api/schools/${encodeURIComponent(originalKey)}`
@@ -94,6 +161,47 @@ export default function App() {
       setModalError('Koneksi ke server terputus.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleApproveInboxDirect = async (item: InboxEntry) => {
+    setApprovingId(item.id);
+    setInboxError(null);
+    try {
+      const res = await fetch(`/api/inbox/${encodeURIComponent(item.id)}/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active: true }),
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        setInboxError(payload?.error || 'Gagal menambahkan sekolah dari inbox.');
+        return;
+      }
+      await Promise.all([loadSchools(), loadInbox()]);
+      setSyncVersion((v) => v + 1);
+    } catch {
+      setInboxError('Koneksi ke server terputus.');
+    } finally {
+      setApprovingId(null);
+    }
+  };
+
+  const handleDeleteInbox = async (item: InboxEntry) => {
+    setInboxError(null);
+    try {
+      const res = await fetch(`/api/inbox/${encodeURIComponent(item.id)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const payload = await res.json();
+        setInboxError(payload?.error || 'Gagal menghapus permintaan dari inbox.');
+        return;
+      }
+      setInbox((prev) => prev.filter((entry) => entry.id !== item.id));
+      setSyncVersion((v) => v + 1);
+    } catch {
+      setInboxError('Koneksi ke server terputus.');
     }
   };
 
@@ -172,14 +280,21 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setSection(item.id)}
-                className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm font-medium transition-colors whitespace-nowrap ${
+                className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm font-medium transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-slate-100 text-slate-900'
                     : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                 }`}
               >
-                <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-blue-600' : 'text-slate-400'}`} />
-                <span>{item.label}</span>
+                <span className="flex items-center gap-2.5">
+                  <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-blue-600' : 'text-slate-400'}`} />
+                  <span>{item.label}</span>
+                </span>
+                {item.id === 'inbox' && pendingInboxCount > 0 && (
+                  <span className="font-mono text-xs font-semibold text-amber-700 tabular-nums">
+                    {pendingInboxCount}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -223,14 +338,21 @@ export default function App() {
                       setSection(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-sm font-medium whitespace-nowrap ${
+                    className={`flex w-full items-center justify-between rounded-md px-3 py-2.5 text-left text-sm font-medium whitespace-nowrap ${
                       active
                         ? 'bg-slate-100 text-slate-900'
                         : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                     }`}
                   >
-                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-blue-600' : 'text-slate-400'}`} />
-                    <span>{item.label}</span>
+                    <span className="flex items-center gap-2.5">
+                      <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-blue-600' : 'text-slate-400'}`} />
+                      <span>{item.label}</span>
+                    </span>
+                    {item.id === 'inbox' && pendingInboxCount > 0 && (
+                      <span className="font-mono text-xs font-semibold text-amber-700 tabular-nums">
+                        {pendingInboxCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -288,11 +410,28 @@ export default function App() {
             />
           )}
 
+          {section === 'inbox' && (
+            <InboxView
+              inbox={inbox}
+              loading={inboxLoading}
+              error={inboxError}
+              approvingId={approvingId}
+              onRetry={() => void loadInbox()}
+              onApproveDirect={handleApproveInboxDirect}
+              onEditAndApprove={handleEditAndApproveInbox}
+              onDelete={handleDeleteInbox}
+              onSubmittedRequest={async () => {
+                await loadInbox();
+                setSyncVersion((v) => v + 1);
+              }}
+            />
+          )}
+
           {section === 'tester' && (
             <ApiTesterView schools={schools} initialKey={testerInitialKey} />
           )}
 
-          {section === 'deploy' && <VercelDeployView refreshTrigger={syncVersion} />}
+          {section === 'deploy' && <RailwayDeployView refreshTrigger={syncVersion} />}
         </main>
       </div>
 
@@ -302,7 +441,10 @@ export default function App() {
         initialEntry={editingEntry}
         submitting={submitting}
         serverError={modalError}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          setModalOpen(false);
+          setPendingInboxId(null);
+        }}
         onSubmit={handleSaveSchool}
       />
 

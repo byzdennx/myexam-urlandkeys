@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,22 +10,34 @@ export interface SchoolEntry {
   active: boolean;
 }
 
+export interface InboxEntry {
+  id: string;
+  nama_sekolah: string;
+  url_server: string;
+  access_code: string;
+  created_at: string;
+  status: 'pending' | 'added';
+}
+
 export interface ValidationResult {
   valid: boolean;
   error?: string;
   normalized?: SchoolEntry;
 }
 
+export interface InboxValidationResult {
+  valid: boolean;
+  error?: string;
+  normalized?: {
+    nama_sekolah: string;
+    url_server: string;
+    access_code: string;
+  };
+}
+
 export interface ViewsQueryResult {
   status: number;
   body: SchoolEntry[] | { error: string };
-}
-
-export class ReadOnlyDeploymentError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ReadOnlyDeploymentError';
-  }
 }
 
 const DEFAULT_SCHOOLS: SchoolEntry[] = [
@@ -50,31 +63,9 @@ const DEFAULT_SCHOOLS: SchoolEntry[] = [
     access_key: 'MYX-6T3W9L5P',
     url: 'https://asesmen.smpn5harapan.sch.id',
     school_name: 'SMP Negeri 5 Harapan Bangsa',
-    active: false,
+    active: true,
   },
 ];
-
-const KV_STORAGE_KEY = 'myexam:schools';
-
-function getKvConfig(): { url: string; token: string } | null {
-  const url = (
-    process.env.KV_REST_API_URL ||
-    process.env.UPSTASH_REDIS_REST_URL ||
-    ''
-  )
-    .trim()
-    .replace(/\/+$/, '');
-  const token = (
-    process.env.KV_REST_API_TOKEN ||
-    process.env.UPSTASH_REDIS_REST_TOKEN ||
-    ''
-  ).trim();
-
-  if (!url || !token) {
-    return null;
-  }
-  return { url, token };
-}
 
 export function resolveProjectRoot(): string {
   const cwdData = path.resolve(process.cwd(), 'data', 'schools.json');
@@ -88,23 +79,46 @@ export function resolveProjectRoot(): string {
     return upOne;
   }
 
-  const upTwo = path.resolve(moduleDir, '..', '..');
-  if (fs.existsSync(path.resolve(upTwo, 'data', 'schools.json'))) {
-    return upTwo;
-  }
-
   return process.cwd();
 }
 
-function getDataPaths(): { dataDir: string; dataFile: string } {
-  const root = resolveProjectRoot();
-  const dataDir = path.resolve(root, 'data');
-  const dataFile = path.resolve(dataDir, 'schools.json');
+export function resolveDataDir(): string {
+  const configured = process.env.DATA_DIR?.trim();
+  if (configured) {
+    return path.resolve(configured);
+  }
+  return path.resolve(resolveProjectRoot(), 'data');
+}
 
-  if (!dataFile.startsWith(dataDir + path.sep)) {
+function getSafeDataFile(filename: 'schools.json' | 'inbox.json' | 'schools.json.tmp' | 'inbox.json.tmp'): {
+  dataDir: string;
+  filePath: string;
+} {
+  const dataDir = resolveDataDir();
+  const filePath = path.resolve(dataDir, filename);
+  if (!filePath.startsWith(dataDir + path.sep)) {
     throw new Error('Invalid data file path configuration');
   }
-  return { dataDir, dataFile };
+  return { dataDir, filePath };
+}
+
+function ensureVolumeSeeded(): void {
+  const configured = process.env.DATA_DIR?.trim();
+  if (!configured) return;
+
+  const targetDir = resolveDataDir();
+  if (!fs.existsSync(targetDir)) {
+    fs.mkdirSync(targetDir, { recursive: true });
+  }
+
+  const bundledDir = path.resolve(resolveProjectRoot(), 'data');
+  for (const name of ['schools.json', 'inbox.json'] as const) {
+    const targetFile = path.resolve(targetDir, name);
+    const bundledFile = path.resolve(bundledDir, name);
+    if (!fs.existsSync(targetFile) && fs.existsSync(bundledFile)) {
+      fs.copyFileSync(bundledFile, targetFile);
+    }
+  }
 }
 
 export function normalizeAccessKey(raw: unknown): string {
@@ -163,7 +177,48 @@ export function validateSchoolEntry(input: Partial<SchoolEntry>): ValidationResu
   };
 }
 
-function sanitizeEntries(parsed: unknown): SchoolEntry[] {
+export function validateInboxRequest(input: {
+  nama_sekolah?: unknown;
+  url_server?: unknown;
+  access_code?: unknown;
+}): InboxValidationResult {
+  const nama_sekolah = typeof input.nama_sekolah === 'string' ? input.nama_sekolah.trim() : '';
+  const rawUrl = typeof input.url_server === 'string' ? input.url_server.trim() : '';
+  const access_code = normalizeAccessKey(input.access_code);
+
+  if (!nama_sekolah || nama_sekolah.length < 2 || nama_sekolah.length > 120) {
+    return {
+      valid: false,
+      error: 'Parameter nama_sekolah wajib diisi (2–120 karakter).',
+    };
+  }
+
+  if (!rawUrl || !isValidHttpUrl(rawUrl)) {
+    return {
+      valid: false,
+      error: 'Parameter url_server wajib berupa URL valid dengan protokol http:// atau https://.',
+    };
+  }
+
+  if (!access_code || !/^[A-Z0-9_-]{3,40}$/.test(access_code)) {
+    return {
+      valid: false,
+      error:
+        'Parameter access_code wajib diisi 3–40 karakter (huruf kapital, angka, tanda hubung, atau garis bawah).',
+    };
+  }
+
+  return {
+    valid: true,
+    normalized: {
+      nama_sekolah,
+      url_server: rawUrl.replace(/\/+$/, ''),
+      access_code,
+    },
+  };
+}
+
+function sanitizeSchoolEntries(parsed: unknown): SchoolEntry[] {
   if (!Array.isArray(parsed)) {
     return DEFAULT_SCHOOLS;
   }
@@ -180,88 +235,89 @@ function sanitizeEntries(parsed: unknown): SchoolEntry[] {
 
 export function readSchools(): SchoolEntry[] {
   try {
-    const { dataFile } = getDataPaths();
-    if (!fs.existsSync(dataFile)) {
+    ensureVolumeSeeded();
+    const { filePath } = getSafeDataFile('schools.json');
+    if (!fs.existsSync(filePath)) {
       return DEFAULT_SCHOOLS;
     }
-    const raw = fs.readFileSync(dataFile, 'utf8');
-    return sanitizeEntries(JSON.parse(raw));
+    const raw = fs.readFileSync(filePath, 'utf8');
+    return sanitizeSchoolEntries(JSON.parse(raw));
   } catch {
     return DEFAULT_SCHOOLS;
   }
 }
 
 export function writeSchools(entries: SchoolEntry[]): void {
-  const { dataDir, dataFile } = getDataPaths();
-  try {
-    if (!fs.existsSync(dataDir)) {
-      fs.mkdirSync(dataDir, { recursive: true });
-    }
-    const tmpFile = path.resolve(dataDir, 'schools.json.tmp');
-    fs.writeFileSync(tmpFile, JSON.stringify(entries, null, 2) + '\n', 'utf8');
-    fs.renameSync(tmpFile, dataFile);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException)?.code;
-    if (code === 'EROFS' || code === 'EACCES' || code === 'EPERM' || process.env.VERCEL) {
-      throw new ReadOnlyDeploymentError(
-        'Filesystem Vercel bersifat read-only. Untuk menyimpan perubahan langsung di Vercel, tambahkan env KV_REST_API_URL & KV_REST_API_TOKEN atau perbarui data/schools.json lalu redeploy.'
-      );
-    }
-    throw err;
+  const { dataDir, filePath } = getSafeDataFile('schools.json');
+  const { filePath: tmpFile } = getSafeDataFile('schools.json.tmp');
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true });
   }
+  fs.writeFileSync(tmpFile, JSON.stringify(entries, null, 2) + '\n', 'utf8');
+  fs.renameSync(tmpFile, filePath);
 }
 
-export async function readSchoolsAsync(): Promise<SchoolEntry[]> {
-  const kv = getKvConfig();
-  if (!kv) {
-    return readSchools();
-  }
-
+export function readInbox(): InboxEntry[] {
   try {
-    const res = await fetch(`${kv.url}/get/${encodeURIComponent(KV_STORAGE_KEY)}`, {
-      headers: { Authorization: `Bearer ${kv.token}` },
-    });
-    if (!res.ok) {
-      return readSchools();
+    ensureVolumeSeeded();
+    const { filePath } = getSafeDataFile('inbox.json');
+    if (!fs.existsSync(filePath)) {
+      return [];
     }
-    const data = (await res.json()) as { result?: string | null };
-    if (!data?.result) {
-      return readSchools();
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
     }
-    const parsed = typeof data.result === 'string' ? JSON.parse(data.result) : data.result;
-    return sanitizeEntries(parsed);
+    return parsed
+      .filter((item): item is InboxEntry => Boolean(item && typeof item === 'object'))
+      .map((item) => ({
+        id: typeof item.id === 'string' && item.id ? item.id : crypto.randomUUID(),
+        nama_sekolah: typeof item.nama_sekolah === 'string' ? item.nama_sekolah.trim() : '',
+        url_server: typeof item.url_server === 'string' ? item.url_server.trim().replace(/\/+$/, '') : '',
+        access_code: normalizeAccessKey(item.access_code),
+        created_at:
+          typeof item.created_at === 'string' && item.created_at
+            ? item.created_at
+            : new Date().toISOString(),
+        status: item.status === 'added' ? ('added' as const) : ('pending' as const),
+      }))
+      .filter((item) => item.nama_sekolah && item.url_server && item.access_code);
   } catch {
-    return readSchools();
+    return [];
   }
 }
 
-export async function writeSchoolsAsync(entries: SchoolEntry[]): Promise<void> {
-  const kv = getKvConfig();
-  if (kv) {
-    const res = await fetch(`${kv.url}/set/${encodeURIComponent(KV_STORAGE_KEY)}`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${kv.token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(JSON.stringify(entries)),
-    });
-    if (!res.ok) {
-      throw new Error('Gagal menyimpan data ke Vercel KV / Upstash Redis.');
-    }
-    return;
+export function writeInbox(entries: InboxEntry[]): void {
+  const { dataDir, filePath } = getSafeDataFile('inbox.json');
+  const { filePath: tmpFile } = getSafeDataFile('inbox.json.tmp');
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true });
   }
-
-  if (process.env.VERCEL) {
-    throw new ReadOnlyDeploymentError(
-      'Filesystem Vercel bersifat read-only. Untuk edit langsung di Vercel, hubungkan Upstash/Vercel KV (KV_REST_API_URL & KV_REST_API_TOKEN) atau perbarui data/schools.json lalu redeploy.'
-    );
-  }
-
-  writeSchools(entries);
+  fs.writeFileSync(tmpFile, JSON.stringify(entries, null, 2) + '\n', 'utf8');
+  fs.renameSync(tmpFile, filePath);
 }
 
-export function resolveViewsFromList(schools: SchoolEntry[], rawKeys: unknown): ViewsQueryResult {
+export function createInboxEntry(input: {
+  nama_sekolah: string;
+  url_server: string;
+  access_code: string;
+}): InboxEntry {
+  const entry: InboxEntry = {
+    id: `req-${crypto.randomUUID().slice(0, 8)}`,
+    nama_sekolah: input.nama_sekolah,
+    url_server: input.url_server,
+    access_code: input.access_code,
+    created_at: new Date().toISOString(),
+    status: 'pending',
+  };
+  const current = readInbox();
+  writeInbox([entry, ...current]);
+  return entry;
+}
+
+export function queryViews(rawKeys: unknown): ViewsQueryResult {
+  const schools = readSchools();
   const activeSchools = schools.filter((entry) => entry.active !== false);
 
   const keyParam = Array.isArray(rawKeys) ? rawKeys[0] : rawKeys;
@@ -286,13 +342,4 @@ export function resolveViewsFromList(schools: SchoolEntry[], rawKeys: unknown): 
     status: 200,
     body: [matched],
   };
-}
-
-export function queryViews(rawKeys: unknown): ViewsQueryResult {
-  return resolveViewsFromList(readSchools(), rawKeys);
-}
-
-export async function queryViewsAsync(rawKeys: unknown): Promise<ViewsQueryResult> {
-  const schools = await readSchoolsAsync();
-  return resolveViewsFromList(schools, rawKeys);
 }

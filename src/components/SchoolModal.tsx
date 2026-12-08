@@ -38,7 +38,7 @@ export function SchoolModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    if (mode === 'edit' && initialEntry) {
+    if (initialEntry) {
       setAccessKey(initialEntry.access_key);
       setSchoolName(initialEntry.school_name);
       setUrl(initialEntry.url);
