@@ -1,0 +1,26 @@
+[
+  {
+    "access_key": "MYX-8K4P2M9Q",
+    "url": "https://exam.sman1nusantara.sch.id",
+    "school_name": "SMA Negeri 1 Nusantara",
+    "active": true
+  },
+  {
+    "access_key": "MYX-9B2C7D4E",
+    "url": "https://ujian.smkn2merdeka.sch.id",
+    "school_name": "SMK Negeri 2 Merdeka",
+    "active": true
+  },
+  {
+    "access_key": "MYX-4F7A1C8R",
+    "url": "https://cbt.man2cempaka.sch.id",
+    "school_name": "MAN 2 Cempaka Putih",
+    "active": true
+  },
+  {
+    "access_key": "MYX-6T3W9L5P",
+    "url": "https://asesmen.smpn5harapan.sch.id",
+    "school_name": "SMP Negeri 5 Harapan Bangsa",
+    "active": false
+  }
+]

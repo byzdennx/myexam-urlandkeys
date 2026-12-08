@@ -1,0 +1,6 @@
+{
+  "name": "myexam-urlandkey",
+  "description": "Direktori pemetaan Kode Akses Sekolah ke URL Server Mandiri untuk klien Android MyExam Student.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

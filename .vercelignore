@@ -1,0 +1,6 @@
+# Exclude local Express dev server so Vercel deploys Vite + /api/*.ts Serverless Functions
+server.ts
+.env
+.env.local
+dist
+node_modules
