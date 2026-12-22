@@ -108,7 +108,7 @@ export function RailwayDeployView({ refreshTrigger }: RailwayDeployViewProps) {
           <li>
             <p className="font-medium text-slate-900">03. Endpoint Klien &amp; Request</p>
             <p className="mt-1 text-xs leading-relaxed text-slate-500">
-              Arahkan MyExam Student ke <code className="font-mono text-slate-800">/api/views?keys=</code> dan kirim
+              Arahkan MyExam Student ke <code className="font-mono text-slate-800">/api/views</code> dan kirim
               pengajuan sekolah baru ke <code className="font-mono text-slate-800">POST /api/req</code>.
             </p>
           </li>

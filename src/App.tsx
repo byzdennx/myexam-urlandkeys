@@ -4,7 +4,7 @@ import { ApiTesterView } from './components/ApiTesterView';
 import { DirectoryView } from './components/DirectoryView';
 import { InboxView } from './components/InboxView';
 import { RailwayDeployView } from './components/RailwayDeployView';
-import { DeleteSchoolModal, SchoolModal } from './components/SchoolModal';
+import { DeleteSchoolModal, SchoolModal, type SchoolFormData } from './components/SchoolModal';
 import type { InboxEntry, NavSection, SchoolEntry } from './types';
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: typeof Database }[] = [
@@ -37,7 +37,7 @@ export default function App() {
   const [modalError, setModalError] = useState<string | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<SchoolEntry | null>(null);
-  const [testerInitialKey, setTesterInitialKey] = useState('');
+  const [testerInitialQuery, setTesterInitialQuery] = useState('');
 
   const loadSchools = useCallback(async () => {
     setLoading(true);
@@ -99,9 +99,10 @@ export default function App() {
   const handleEditAndApproveInbox = (item: InboxEntry) => {
     setModalMode('create');
     setEditingEntry({
-      access_key: item.access_code,
+      id: '',
       school_name: item.nama_sekolah,
       url: item.url_server,
+      support_phone: item.telepon_support,
       active: true,
     });
     setPendingInboxId(item.id);
@@ -109,7 +110,7 @@ export default function App() {
     setModalOpen(true);
   };
 
-  const handleSaveSchool = async (entry: SchoolEntry, originalKey?: string) => {
+  const handleSaveSchool = async (entry: SchoolFormData, targetId?: string) => {
     setSubmitting(true);
     setModalError(null);
     try {
@@ -118,9 +119,9 @@ export default function App() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            access_code: entry.access_key,
             nama_sekolah: entry.school_name,
             url_server: entry.url,
+            telepon_support: entry.support_phone,
             active: entry.active,
           }),
         });
@@ -136,16 +137,21 @@ export default function App() {
         return;
       }
 
-      const isEdit = modalMode === 'edit' && originalKey;
+      const isEdit = modalMode === 'edit' && targetId;
       const endpoint = isEdit
-        ? `/api/schools/${encodeURIComponent(originalKey)}`
+        ? `/api/schools/${encodeURIComponent(targetId)}`
         : '/api/schools';
       const method = isEdit ? 'PUT' : 'POST';
 
       const res = await fetch(endpoint, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(entry),
+        body: JSON.stringify({
+          school_name: entry.school_name,
+          url: entry.url,
+          support_phone: entry.support_phone,
+          active: entry.active,
+        }),
       });
       const payload = await res.json();
 
@@ -209,14 +215,14 @@ export default function App() {
     setFetchError(null);
     try {
       const res = await fetch(
-        `/api/schools/${encodeURIComponent(entry.access_key)}/toggle`,
+        `/api/schools/${encodeURIComponent(entry.id)}/toggle`,
         { method: 'PATCH' }
       );
       const payload = await res.json();
       if (res.ok) {
         const updated = payload as SchoolEntry;
         setSchools((prev) =>
-          prev.map((item) => (item.access_key === updated.access_key ? updated : item))
+          prev.map((item) => (item.id === updated.id ? updated : item))
         );
         setSyncVersion((v) => v + 1);
       } else {
@@ -233,14 +239,12 @@ export default function App() {
     setFetchError(null);
     try {
       const res = await fetch(
-        `/api/schools/${encodeURIComponent(deleteTarget.access_key)}`,
+        `/api/schools/${encodeURIComponent(deleteTarget.id)}`,
         { method: 'DELETE' }
       );
       const payload = await res.json();
       if (res.ok) {
-        setSchools((prev) =>
-          prev.filter((item) => item.access_key !== deleteTarget.access_key)
-        );
+        setSchools((prev) => prev.filter((item) => item.id !== deleteTarget.id));
         setDeleteTarget(null);
         setSyncVersion((v) => v + 1);
       } else {
@@ -254,8 +258,8 @@ export default function App() {
     }
   };
 
-  const handleTestKey = (accessKey: string) => {
-    setTesterInitialKey(accessKey);
+  const handleTestSchool = (schoolName: string) => {
+    setTesterInitialQuery(schoolName);
     setSection('tester');
   };
 
@@ -301,7 +305,7 @@ export default function App() {
         </nav>
 
         <div className="border-t border-slate-200 px-5 py-4 text-xs text-slate-500">
-          Direktori Server Mandiri untuk Klien Android MyExam Student
+          Direktori Nama Sekolah &amp; URL Server untuk MyExam Student
         </div>
       </aside>
 
@@ -406,7 +410,7 @@ export default function App() {
               onEdit={handleOpenEdit}
               onDelete={(entry) => setDeleteTarget(entry)}
               onToggleActive={(entry) => void handleToggleActive(entry)}
-              onTestKey={handleTestKey}
+              onTestSchool={handleTestSchool}
             />
           )}
 
@@ -428,7 +432,7 @@ export default function App() {
           )}
 
           {section === 'tester' && (
-            <ApiTesterView schools={schools} initialKey={testerInitialKey} />
+            <ApiTesterView schools={schools} initialQuery={testerInitialQuery} />
           )}
 
           {section === 'deploy' && <RailwayDeployView refreshTrigger={syncVersion} />}

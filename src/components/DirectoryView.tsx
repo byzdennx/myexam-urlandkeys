@@ -7,6 +7,7 @@ import {
   ExternalLink,
   PauseCircle,
   Pencil,
+  Phone,
   Play,
   Plus,
   Search,
@@ -23,7 +24,7 @@ interface DirectoryViewProps {
   onEdit: (entry: SchoolEntry) => void;
   onDelete: (entry: SchoolEntry) => void;
   onToggleActive: (entry: SchoolEntry) => void;
-  onTestKey: (accessKey: string) => void;
+  onTestSchool: (schoolName: string) => void;
 }
 
 function isSafeHttpUrl(raw: string): boolean {
@@ -44,11 +45,11 @@ export function DirectoryView({
   onEdit,
   onDelete,
   onToggleActive,
-  onTestKey,
+  onTestSchool,
 }: DirectoryViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copiedUrlId, setCopiedUrlId] = useState<string | null>(null);
   const [copiedEndpoint, setCopiedEndpoint] = useState(false);
 
   const activeCount = useMemo(
@@ -64,18 +65,18 @@ export function DirectoryView({
       if (statusFilter === 'inactive' && item.active) return false;
       if (!q) return true;
       return (
-        item.access_key.toLowerCase().includes(q) ||
         item.school_name.toLowerCase().includes(q) ||
-        item.url.toLowerCase().includes(q)
+        item.url.toLowerCase().includes(q) ||
+        (item.support_phone || '').toLowerCase().includes(q)
       );
     });
   }, [schools, searchQuery, statusFilter]);
 
-  const handleCopyKey = async (key: string) => {
+  const handleCopyUrl = async (id: string, url: string) => {
     try {
-      await navigator.clipboard.writeText(key);
-      setCopiedKey(key);
-      window.setTimeout(() => setCopiedKey(null), 1500);
+      await navigator.clipboard.writeText(url);
+      setCopiedUrlId(id);
+      window.setTimeout(() => setCopiedUrlId(null), 1500);
     } catch {
       // Clipboard unavailable
     }
@@ -83,7 +84,7 @@ export function DirectoryView({
 
   const handleCopyEndpoint = async () => {
     try {
-      const endpointUrl = `${window.location.origin}/api/views?keys=`;
+      const endpointUrl = `${window.location.origin}/api/views`;
       await navigator.clipboard.writeText(endpointUrl);
       setCopiedEndpoint(true);
       window.setTimeout(() => setCopiedEndpoint(false), 1500);
@@ -129,7 +130,7 @@ export function DirectoryView({
             <span className="font-mono text-2xl font-semibold text-emerald-700 tabular-nums">
               {activeCount}
             </span>
-            <span className="text-xs text-slate-500">Entri aktif untuk MyExam Student</span>
+            <span className="text-xs text-slate-500">Sekolah aktif untuk MyExam Student</span>
           </div>
         </div>
 
@@ -137,7 +138,7 @@ export function DirectoryView({
           <p className="text-xs font-medium text-slate-500">Endpoint GET Klien Android</p>
           <div className="mt-1.5 flex items-center justify-between gap-2">
             <code className="truncate font-mono text-xs font-medium text-slate-900">
-              /api/views?keys=
+              /api/views
             </code>
             <button
               type="button"
@@ -169,7 +170,7 @@ export function DirectoryView({
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari kode akses, nama sekolah, atau URL..."
+              placeholder="Cari nama sekolah, URL server, atau telepon..."
               aria-label="Cari direktori sekolah"
               className="w-full rounded-md border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
             />
@@ -232,9 +233,9 @@ export function DirectoryView({
           <div className="divide-y divide-slate-100">
             {[1, 2, 3, 4].map((row) => (
               <div key={row} className="flex h-12 items-center gap-4 px-5">
-                <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
                 <div className="h-4 w-48 animate-pulse rounded bg-slate-200" />
                 <div className="h-4 flex-1 animate-pulse rounded bg-slate-100" />
+                <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
                 <div className="h-4 w-20 animate-pulse rounded bg-slate-200" />
               </div>
             ))}
@@ -243,12 +244,12 @@ export function DirectoryView({
           <div className="px-6 py-14 text-center">
             <p className="text-sm font-medium text-slate-900">
               {schools.length === 0
-                ? 'Belum ada pemetaan sekolah terdaftar'
+                ? 'Belum ada sekolah terdaftar'
                 : 'Tidak ada sekolah yang cocok dengan filter'}
             </p>
             <p className="mt-1 text-xs text-slate-500">
               {schools.length === 0
-                ? 'Tambahkan kode akses dan URL server ujian mandiri sekolah pertama Anda.'
+                ? 'Tambahkan nama sekolah, URL server, dan kontak support sekolah pertama Anda.'
                 : 'Ubah kata kunci pencarian atau pilih filter status Semua.'}
             </p>
             {schools.length === 0 && (
@@ -267,9 +268,9 @@ export function DirectoryView({
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-                  <th className="px-5 py-3">Kode Akses</th>
                   <th className="px-5 py-3">Nama Sekolah</th>
-                  <th className="px-5 py-3">URL Server Mandiri</th>
+                  <th className="px-5 py-3">URL Server Sekolah</th>
+                  <th className="px-5 py-3">Telepon Support</th>
                   <th className="px-5 py-3">Status</th>
                   <th className="px-5 py-3 text-right">Aksi</th>
                 </tr>
@@ -279,22 +280,36 @@ export function DirectoryView({
                   const safeLink = isSafeHttpUrl(entry.url);
                   return (
                     <tr
-                      key={entry.access_key}
+                      key={entry.id}
                       className="h-11 transition-colors hover:bg-slate-50/80"
                     >
-                      <td className="px-5 py-2.5 whitespace-nowrap">
+                      <td className="px-5 py-2.5 font-medium text-slate-900">
+                        {entry.school_name}
+                      </td>
+
+                      <td className="px-5 py-2.5">
                         <div className="inline-flex items-center gap-2">
-                          <code className="font-mono text-xs font-semibold text-slate-900">
-                            {entry.access_key}
-                          </code>
+                          {safeLink ? (
+                            <a
+                              href={entry.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex max-w-xs items-center gap-1.5 font-mono text-xs text-blue-600 hover:underline"
+                            >
+                              <span className="truncate">{entry.url}</span>
+                              <ExternalLink className="h-3 w-3 shrink-0" />
+                            </a>
+                          ) : (
+                            <span className="font-mono text-xs text-slate-600">{entry.url}</span>
+                          )}
                           <button
                             type="button"
-                            onClick={() => handleCopyKey(entry.access_key)}
+                            onClick={() => handleCopyUrl(entry.id, entry.url)}
                             className="rounded p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
-                            aria-label={`Salin kode akses ${entry.access_key}`}
-                            title="Salin kode akses"
+                            aria-label={`Salin URL ${entry.school_name}`}
+                            title="Salin URL server"
                           >
-                            {copiedKey === entry.access_key ? (
+                            {copiedUrlId === entry.id ? (
                               <Check className="h-3.5 w-3.5 text-emerald-600" />
                             ) : (
                               <Copy className="h-3.5 w-3.5" />
@@ -303,23 +318,14 @@ export function DirectoryView({
                         </div>
                       </td>
 
-                      <td className="px-5 py-2.5 font-medium text-slate-900">
-                        {entry.school_name}
-                      </td>
-
-                      <td className="px-5 py-2.5">
-                        {safeLink ? (
-                          <a
-                            href={entry.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex max-w-xs items-center gap-1.5 font-mono text-xs text-blue-600 hover:underline"
-                          >
-                            <span className="truncate">{entry.url}</span>
-                            <ExternalLink className="h-3 w-3 shrink-0" />
-                          </a>
+                      <td className="px-5 py-2.5 whitespace-nowrap">
+                        {entry.support_phone ? (
+                          <span className="inline-flex items-center gap-1.5 font-mono text-xs text-slate-700 tabular-nums">
+                            <Phone className="h-3 w-3 text-slate-400" />
+                            {entry.support_phone}
+                          </span>
                         ) : (
-                          <span className="font-mono text-xs text-slate-600">{entry.url}</span>
+                          <span className="text-xs text-slate-400">—</span>
                         )}
                       </td>
 
@@ -341,7 +347,7 @@ export function DirectoryView({
                         <div className="inline-flex items-center justify-end gap-1">
                           <button
                             type="button"
-                            onClick={() => onTestKey(entry.access_key)}
+                            onClick={() => onTestSchool(entry.school_name)}
                             className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
                             title="Uji di /api/views"
                           >

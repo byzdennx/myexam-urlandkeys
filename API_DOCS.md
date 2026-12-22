@@ -1,51 +1,50 @@
 # API Documentation — myexam-urlandkey
 
-Dokumentasi lengkap endpoint API untuk backend **myexam-urlandkey** yang kompatibel dengan klien Android **MyExam Student** dan konsol manajemen sekolah.
+Dokumentasi lengkap endpoint API untuk backend **myexam-urlandkey** yang digunakan klien Android **MyExam Student** dan konsol manajemen direktori sekolah.
 
 Base URL (Development): `http://localhost:3000`  
 Base URL (Railway / Production): `https://<domain-railway-anda>.app`
 
 ---
 
-## 1. Public Endpoints (Klien Android & Pendaftaran)
+## 1. Public Endpoints (Klien Android & Pendaftaran Sekolah)
 
 ### A. GET `/api/views`
-Digunakan oleh aplikasi Android **MyExam Student** untuk mengambil daftar URL server mandiri berdasarkan kode akses sekolah.
+Digunakan oleh aplikasi Android **MyExam Student** untuk mengambil daftar sekolah dan URL server mandiri yang aktif. Tidak memerlukan kode akses—cukup berdasarkan nama sekolah dan URL server.
 
 - **Query Parameters**:
-  - `keys` (opsional): Kode akses sekolah (contoh: `?keys=MYX-8K4P2M9Q` atau `?keys=` untuk semua sekolah aktif). Pencocokan bersifat *case-insensitive* (`trim().toUpperCase()`).
-- **Response `200 OK` (Jika `keys` dikosongkan)**:
-  Mengembalikan array seluruh sekolah dengan `active: true`.
+  - `q` (opsional, alias: `search`, `nama_sekolah`): Kata kunci pencarian *case-insensitive* yang mencocokkan `school_name` atau `url`. Jika kosong atau tidak dikirim, mengembalikan seluruh sekolah aktif.
+- **Response `200 OK`**:
+  Mengembalikan array objek sekolah dengan `active: true`.
   ```json
   [
     {
-      "access_key": "MYX-8K4P2M9Q",
-      "url": "https://exam.sman1nusantara.sch.id",
+      "id": "sch-sman1nusantara",
       "school_name": "SMA Negeri 1 Nusantara",
+      "url": "https://exam.sman1nusantara.sch.id",
+      "support_phone": "021-5550101",
       "active": true
     }
   ]
   ```
-- **Response `200 OK` (Jika `keys` diisi dan ditemukan)**:
-  Mengembalikan array berisi 1 objek sekolah yang cocok.
-- **Response `404 Not Found` (Jika kode tidak ditemukan atau nonaktif)**:
+- **Response `404 Not Found` (Jika pencarian `q` diisi dan tidak ada sekolah yang cocok)**:
   ```json
   {
-    "error": "Kode akses tidak ditemukan."
+    "error": "Sekolah tidak ditemukan."
   }
   ```
 
 ---
 
 ### B. POST `/api/req`
-Digunakan oleh sekolah atau pihak ketiga untuk mengajukan pendaftaran server mandiri baru agar masuk ke antrean inbox.
+Digunakan oleh sekolah atau pihak ketiga untuk mengajukan pendaftaran server mandiri baru ke dalam antrean inbox.
 
 - **Query / Body Parameters**:
   - `nama_sekolah` (string, wajib): Nama lengkap sekolah (2–120 karakter).
   - `url_server` (string, wajib): URL server ujian mandiri (harus valid dengan protokol `http://` atau `https://`).
-  - `access_code` (string, wajib): Kode akses yang diinginkan (3–40 karakter, huruf kapital/angka/simbol aman).
+  - `telepon_support` (string, wajib; alias: `no_telp`, `telepon`, `support_phone`): Nomor telepon support sekolah (6–25 karakter).
 - **Contoh Request**:
-  `POST /api/req?nama_sekolah=SMA%20Negeri%203%20Cendekia&url_server=https://exam.sman3cendekia.sch.id&access_code=MYX-3C9D2E7F`
+  `POST /api/req?nama_sekolah=SMA%20Negeri%203%20Cendekia&url_server=https://exam.sman3cendekia.sch.id&telepon_support=0813-9000-1122`
 - **Response `201 Created`**:
   ```json
   {
@@ -54,13 +53,13 @@ Digunakan oleh sekolah atau pihak ketiga untuk mengajukan pendaftaran server man
       "id": "req-3a1f9e2b",
       "nama_sekolah": "SMA Negeri 3 Cendekia",
       "url_server": "https://exam.sman3cendekia.sch.id",
-      "access_code": "MYX-3C9D2E7F",
+      "telepon_support": "0813-9000-1122",
       "created_at": "2026-12-08T10:15:00.000Z",
       "status": "pending"
     }
   }
   ```
-- **Response `400 Bad Request`**: Jika parameter tidak lengkap atau format URL/kode akses tidak valid.
+- **Response `400 Bad Request`**: Jika parameter tidak lengkap atau format URL / nomor telepon tidak valid.
 
 ---
 
@@ -69,25 +68,37 @@ Digunakan oleh sekolah atau pihak ketiga untuk mengajukan pendaftaran server man
 ### A. GET `/api/inbox`
 Mengambil semua daftar permintaan pendaftaran sekolah yang masuk melalui endpoint `/api/req`.
 - **Response `200 OK`**:
-  Array objek `InboxEntry`.
+  ```json
+  [
+    {
+      "id": "req-seed-001",
+      "nama_sekolah": "SMA Negeri 3 Cendekia",
+      "url_server": "https://exam.sman3cendekia.sch.id",
+      "telepon_support": "0813-9000-1122",
+      "created_at": "2026-12-08T10:15:00.000Z",
+      "status": "pending"
+    }
+  ]
+  ```
 
 ---
 
 ### B. POST `/api/inbox/:id/approve`
 Menyetujui dan menambahkan sekolah dari inbox ke direktori aktif dengan 1 klik.
 - **Body Parameters (Opsional / Override)**:
-  - `nama_sekolah`, `url_server`, `access_code`, `active` (boolean).
+  - `nama_sekolah`, `url_server`, `telepon_support`, `active` (boolean).
 - **Response `201 Created`**:
   ```json
   {
     "school": {
-      "access_key": "MYX-3C9D2E7F",
-      "url": "https://exam.sman3cendekia.sch.id",
+      "id": "sch-8b12d4e0",
       "school_name": "SMA Negeri 3 Cendekia",
+      "url": "https://exam.sman3cendekia.sch.id",
+      "support_phone": "0813-9000-1122",
       "active": true
     },
     "inboxItem": {
-      "id": "req-3a1f9e2b",
+      "id": "req-seed-001",
       "status": "added"
     }
   }
@@ -98,17 +109,17 @@ Menyetujui dan menambahkan sekolah dari inbox ke direktori aktif dengan 1 klik.
 ### C. DELETE `/api/inbox/:id`
 Menghapus permintaan dari inbox.
 - **Response `200 OK`**:
-  `{ "deleted": "req-3a1f9e2b" }`
+  `{ "deleted": "req-seed-001" }`
 
 ---
 
 ## 3. Direktori Sekolah (CRUD Konsol)
 
 - **GET `/api/schools`**: Mengambil seluruh daftar sekolah.
-- **POST `/api/schools`**: Menambah sekolah baru secara manual.
-- **PUT `/api/schools/:accessKey`**: Memperbarui data sekolah.
-- **PATCH `/api/schools/:accessKey/toggle`**: Mengubah status aktif/nonaktif sekolah.
-- **DELETE `/api/schools/:accessKey`**: Menghapus sekolah dari direktori.
+- **POST `/api/schools`**: Menambah sekolah baru (`school_name`, `url`, `support_phone`, `active`).
+- **PUT `/api/schools/:id`**: Memperbarui data sekolah berdasarkan `id`.
+- **PATCH `/api/schools/:id/toggle`**: Mengubah status aktif/nonaktif sekolah berdasarkan `id`.
+- **DELETE `/api/schools/:id`**: Menghapus sekolah dari direktori berdasarkan `id`.
 
 ---
 

@@ -1,7 +1,8 @@
 export interface SchoolEntry {
-  access_key: string;
-  url: string;
+  id: string;
   school_name: string;
+  url: string;
+  support_phone: string;
   active: boolean;
 }
 
@@ -9,7 +10,7 @@ export interface InboxEntry {
   id: string;
   nama_sekolah: string;
   url_server: string;
-  access_code: string;
+  telepon_support: string;
   created_at: string;
   status: 'pending' | 'added';
 }

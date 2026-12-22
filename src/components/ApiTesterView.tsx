@@ -4,7 +4,7 @@ import type { SchoolEntry } from '../types';
 
 interface ApiTesterViewProps {
   schools: SchoolEntry[];
-  initialKey: string;
+  initialQuery: string;
 }
 
 interface TestResponse {
@@ -16,8 +16,8 @@ interface TestResponse {
   bodyText: string;
 }
 
-export function ApiTesterView({ schools, initialKey }: ApiTesterViewProps) {
-  const [keysParam, setKeysParam] = useState(initialKey);
+export function ApiTesterView({ schools, initialQuery }: ApiTesterViewProps) {
+  const [queryParam, setQueryParam] = useState(initialQuery);
   const [loading, setLoading] = useState(false);
   const [response, setResponse] = useState<TestResponse | null>(null);
   const [copiedCurl, setCopiedCurl] = useState(false);
@@ -61,23 +61,24 @@ export function ApiTesterView({ schools, initialKey }: ApiTesterViewProps) {
     }
   };
 
-  const runViewsRequest = (keyValue: string) => {
-    const encoded = encodeURIComponent(keyValue);
-    void runGetPath(`/api/views?keys=${encoded}`);
+  const runViewsRequest = (searchValue: string) => {
+    const trimmed = searchValue.trim();
+    const path = trimmed ? `/api/views?q=${encodeURIComponent(trimmed)}` : '/api/views';
+    void runGetPath(path);
   };
 
   useEffect(() => {
-    setKeysParam(initialKey);
-    runViewsRequest(initialKey);
-  }, [initialKey]);
+    setQueryParam(initialQuery);
+    runViewsRequest(initialQuery);
+  }, [initialQuery]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    runViewsRequest(keysParam);
+    runViewsRequest(queryParam);
   };
 
-  const activeSamples = schools.filter((s) => s.active).slice(0, 3);
-  const currentCurl = `curl -i "${response?.requestUrl || `${typeof window !== 'undefined' ? window.location.origin : ''}/api/views?keys=${encodeURIComponent(keysParam)}`}"`;
+  const activeSamples = schools.filter((s) => s.active).slice(0, 2);
+  const currentCurl = `curl -i "${response?.requestUrl || `${typeof window !== 'undefined' ? window.location.origin : ''}/api/views`}"`;
 
   const handleCopyCurl = async () => {
     try {
@@ -97,8 +98,8 @@ export function ApiTesterView({ schools, initialKey }: ApiTesterViewProps) {
           Simulasi Request API Backend Railway
         </h2>
         <p className="mt-1 text-sm text-slate-600">
-          Uji langsung endpoint <code className="font-mono text-xs text-slate-900">GET /api/views</code> untuk
-          MyExam Student maupun <code className="font-mono text-xs text-slate-900">GET /api/inbox</code>.
+          Uji langsung endpoint <code className="font-mono text-xs text-slate-900">GET /api/views</code> berdasarkan
+          nama sekolah atau URL server, maupun <code className="font-mono text-xs text-slate-900">GET /api/inbox</code>.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-3 sm:flex-row">
@@ -107,14 +108,14 @@ export function ApiTesterView({ schools, initialKey }: ApiTesterViewProps) {
               GET
             </span>
             <span className="pl-3 font-mono text-xs text-slate-500 whitespace-nowrap">
-              /api/views?keys=
+              /api/views?q=
             </span>
             <input
               type="text"
-              value={keysParam}
-              onChange={(e) => setKeysParam(e.target.value)}
+              value={queryParam}
+              onChange={(e) => setQueryParam(e.target.value)}
               placeholder="(kosongkan untuk semua sekolah aktif)"
-              aria-label="Nilai parameter keys"
+              aria-label="Cari nama sekolah atau URL"
               className="w-full bg-transparent px-2 py-2 font-mono text-xs text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:outline-none"
             />
           </div>
@@ -135,12 +136,12 @@ export function ApiTesterView({ schools, initialKey }: ApiTesterViewProps) {
           <button
             type="button"
             onClick={() => {
-              setKeysParam('');
+              setQueryParam('');
               runViewsRequest('');
             }}
             className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap"
           >
-            /api/views?keys=
+            GET /api/views
           </button>
           <button
             type="button"
@@ -151,26 +152,26 @@ export function ApiTesterView({ schools, initialKey }: ApiTesterViewProps) {
           </button>
           {activeSamples.map((sample) => (
             <button
-              key={sample.access_key}
+              key={sample.id}
               type="button"
               onClick={() => {
-                setKeysParam(sample.access_key);
-                runViewsRequest(sample.access_key);
+                setQueryParam(sample.school_name);
+                runViewsRequest(sample.school_name);
               }}
-              className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap"
+              className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap"
             >
-              {sample.access_key}
+              {sample.school_name}
             </button>
           ))}
           <button
             type="button"
             onClick={() => {
-              setKeysParam('MYX-TIDAKADA');
-              runViewsRequest('MYX-TIDAKADA');
+              setQueryParam('SekolahTidakAda');
+              runViewsRequest('SekolahTidakAda');
             }}
             className="rounded border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs text-red-700 transition-colors hover:bg-red-50 whitespace-nowrap"
           >
-            MYX-TIDAKADA (uji 404)
+            SekolahTidakAda (uji 404)
           </button>
         </div>
       </section>

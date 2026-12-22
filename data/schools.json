@@ -1,26 +1,30 @@
 [
   {
-    "access_key": "MYX-8K4P2M9Q",
-    "url": "https://exam.sman1nusantara.sch.id",
+    "id": "sch-sman1nusantara",
     "school_name": "SMA Negeri 1 Nusantara",
+    "url": "https://exam.sman1nusantara.sch.id",
+    "support_phone": "021-5550101",
     "active": true
   },
   {
-    "access_key": "MYX-9B2C7D4E",
-    "url": "https://ujian.smkn2merdeka.sch.id",
+    "id": "sch-smkn2merdeka",
     "school_name": "SMK Negeri 2 Merdeka",
+    "url": "https://ujian.smkn2merdeka.sch.id",
+    "support_phone": "022-7204112",
     "active": true
   },
   {
-    "access_key": "MYX-4F7A1C8R",
-    "url": "https://cbt.man2cempaka.sch.id",
+    "id": "sch-man2cempaka",
     "school_name": "MAN 2 Cempaka Putih",
+    "url": "https://cbt.man2cempaka.sch.id",
+    "support_phone": "021-4240988",
     "active": true
   },
   {
-    "access_key": "MYX-01010101",
-    "url": "https://konsolex123-production.up.railway.app",
+    "id": "sch-konsolex123",
     "school_name": "SMK BISA SMK HEBAT",
+    "url": "https://konsolex123-production.up.railway.app",
+    "support_phone": "0812-3456-7890",
     "active": true
   }
 ]

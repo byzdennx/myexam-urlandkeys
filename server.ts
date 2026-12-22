@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   createInboxEntry,
-  normalizeAccessKey,
+  createSchoolId,
   queryViews,
   readInbox,
   readSchools,
@@ -13,6 +13,7 @@ import {
   validateSchoolEntry,
   writeInbox,
   writeSchools,
+  type SchoolEntry,
 } from './lib/directory.js';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -26,6 +27,16 @@ function pickParam(queryVal: unknown, bodyVal: unknown): unknown {
   return bodyVal;
 }
 
+function pickFirstNonEmpty(...candidates: unknown[]): unknown {
+  for (const val of candidates) {
+    const item = Array.isArray(val) ? val[0] : val;
+    if (typeof item === 'string' && item.trim().length > 0) {
+      return item;
+    }
+  }
+  return '';
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '256kb' }));
@@ -36,7 +47,7 @@ async function startServer() {
     res.json({ ok: true, service: 'myexam-urlandkey' });
   });
 
-  // Public Android MyExam Student endpoint
+  // Public Android MyExam Student endpoint (school name & server URL directory)
   app.options('/api/views', (_req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
@@ -51,7 +62,13 @@ async function startServer() {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
 
-    const result = queryViews(req.query.keys);
+    const queryFilter = pickFirstNonEmpty(
+      req.query.q,
+      req.query.search,
+      req.query.nama_sekolah,
+      req.query.keys
+    );
+    const result = queryViews(queryFilter);
     res.status(result.status).json(result.body);
   });
 
@@ -71,9 +88,18 @@ async function startServer() {
 
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const validation = validateInboxRequest({
-      nama_sekolah: pickParam(req.query.nama_sekolah, body.nama_sekolah),
-      url_server: pickParam(req.query.url_server, body.url_server),
-      access_code: pickParam(req.query.access_code, body.access_code),
+      nama_sekolah: pickParam(req.query.nama_sekolah, body.nama_sekolah ?? body.school_name),
+      url_server: pickParam(req.query.url_server, body.url_server ?? body.url),
+      telepon_support: pickFirstNonEmpty(
+        req.query.telepon_support,
+        req.query.no_telp,
+        req.query.telepon,
+        req.query.support_phone,
+        body.telepon_support,
+        body.no_telp,
+        body.telepon,
+        body.support_phone
+      ),
     });
 
     if (!validation.valid || !validation.normalized) {
@@ -92,8 +118,7 @@ async function startServer() {
   app.get('/api/inbox', (_req, res) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
-    const inbox = readInbox();
-    res.json(inbox);
+    res.json(readInbox());
   });
 
   app.post('/api/inbox/:id/approve', (req, res) => {
@@ -109,12 +134,6 @@ async function startServer() {
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
 
     const validation = validateSchoolEntry({
-      access_key:
-        typeof body.access_code === 'string' && body.access_code.trim()
-          ? body.access_code
-          : typeof body.access_key === 'string' && body.access_key.trim()
-            ? body.access_key
-            : item.access_code,
       school_name:
         typeof body.nama_sekolah === 'string' && body.nama_sekolah.trim()
           ? body.nama_sekolah
@@ -127,6 +146,12 @@ async function startServer() {
           : typeof body.url === 'string' && body.url.trim()
             ? body.url
             : item.url_server,
+      support_phone:
+        typeof body.telepon_support === 'string' && body.telepon_support.trim()
+          ? body.telepon_support
+          : typeof body.support_phone === 'string' && body.support_phone.trim()
+            ? body.support_phone
+            : item.telepon_support,
       active: body.active !== false,
     });
 
@@ -136,21 +161,31 @@ async function startServer() {
     }
 
     const schools = readSchools();
-    const duplicate = schools.some((s) => s.access_key === validation.normalized!.access_key);
+    const duplicate = schools.some(
+      (s) => s.url.toLowerCase() === validation.normalized!.url.toLowerCase()
+    );
     if (duplicate) {
       res.status(409).json({
-        error: `Kode akses ${validation.normalized.access_key} sudah terdaftar di direktori sekolah.`,
+        error: `URL server ${validation.normalized.url} sudah terdaftar di direktori sekolah.`,
       });
       return;
     }
 
-    writeSchools([...schools, validation.normalized]);
+    const createdSchool: SchoolEntry = {
+      id: createSchoolId(),
+      school_name: validation.normalized.school_name,
+      url: validation.normalized.url,
+      support_phone: validation.normalized.support_phone,
+      active: validation.normalized.active,
+    };
+
+    writeSchools([...schools, createdSchool]);
 
     const updatedInboxItem = {
       ...item,
-      nama_sekolah: validation.normalized.school_name,
-      url_server: validation.normalized.url,
-      access_code: validation.normalized.access_key,
+      nama_sekolah: createdSchool.school_name,
+      url_server: createdSchool.url,
+      telepon_support: createdSchool.support_phone,
       status: 'added' as const,
     };
     const nextInbox = [...inbox];
@@ -158,7 +193,7 @@ async function startServer() {
     writeInbox(nextInbox);
 
     res.status(201).json({
-      school: validation.normalized,
+      school: createdSchool,
       inboxItem: updatedInboxItem,
     });
   });
@@ -188,27 +223,37 @@ async function startServer() {
     }
 
     const schools = readSchools();
-    const exists = schools.some((item) => item.access_key === validation.normalized!.access_key);
+    const exists = schools.some(
+      (item) => item.url.toLowerCase() === validation.normalized!.url.toLowerCase()
+    );
     if (exists) {
       res.status(409).json({
-        error: `Kode akses ${validation.normalized.access_key} sudah terdaftar.`,
+        error: `URL server ${validation.normalized.url} sudah terdaftar.`,
       });
       return;
     }
 
-    writeSchools([...schools, validation.normalized]);
-    res.status(201).json(validation.normalized);
+    const created: SchoolEntry = {
+      id: createSchoolId(),
+      school_name: validation.normalized.school_name,
+      url: validation.normalized.url,
+      support_phone: validation.normalized.support_phone,
+      active: validation.normalized.active,
+    };
+
+    writeSchools([...schools, created]);
+    res.status(201).json(created);
   });
 
-  app.put('/api/schools/:accessKey', (req, res) => {
-    const targetKey = normalizeAccessKey(req.params.accessKey);
-    if (!targetKey) {
-      res.status(400).json({ error: 'Kode akses target tidak valid.' });
+  app.put('/api/schools/:id', (req, res) => {
+    const targetId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    if (!targetId) {
+      res.status(400).json({ error: 'ID sekolah target tidak valid.' });
       return;
     }
 
     const schools = readSchools();
-    const index = schools.findIndex((item) => item.access_key === targetKey);
+    const index = schools.findIndex((item) => item.id === targetId);
     if (index === -1) {
       res.status(404).json({ error: 'Sekolah tidak ditemukan.' });
       return;
@@ -221,25 +266,34 @@ async function startServer() {
     }
 
     const duplicateIndex = schools.findIndex(
-      (item, idx) => idx !== index && item.access_key === validation.normalized!.access_key
+      (item, idx) =>
+        idx !== index && item.url.toLowerCase() === validation.normalized!.url.toLowerCase()
     );
     if (duplicateIndex !== -1) {
       res.status(409).json({
-        error: `Kode akses ${validation.normalized.access_key} sudah digunakan oleh sekolah lain.`,
+        error: `URL server ${validation.normalized.url} sudah digunakan oleh sekolah lain.`,
       });
       return;
     }
 
+    const updated: SchoolEntry = {
+      id: targetId,
+      school_name: validation.normalized.school_name,
+      url: validation.normalized.url,
+      support_phone: validation.normalized.support_phone,
+      active: validation.normalized.active,
+    };
+
     const nextSchools = [...schools];
-    nextSchools[index] = validation.normalized;
+    nextSchools[index] = updated;
     writeSchools(nextSchools);
-    res.json(validation.normalized);
+    res.json(updated);
   });
 
-  app.patch('/api/schools/:accessKey/toggle', (req, res) => {
-    const targetKey = normalizeAccessKey(req.params.accessKey);
+  app.patch('/api/schools/:id/toggle', (req, res) => {
+    const targetId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
     const schools = readSchools();
-    const index = schools.findIndex((item) => item.access_key === targetKey);
+    const index = schools.findIndex((item) => item.id === targetId);
     if (index === -1) {
       res.status(404).json({ error: 'Sekolah tidak ditemukan.' });
       return;
@@ -254,17 +308,17 @@ async function startServer() {
     res.json(nextSchools[index]);
   });
 
-  app.delete('/api/schools/:accessKey', (req, res) => {
-    const targetKey = normalizeAccessKey(req.params.accessKey);
+  app.delete('/api/schools/:id', (req, res) => {
+    const targetId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
     const schools = readSchools();
-    const filtered = schools.filter((item) => item.access_key !== targetKey);
+    const filtered = schools.filter((item) => item.id !== targetId);
     if (filtered.length === schools.length) {
       res.status(404).json({ error: 'Sekolah tidak ditemukan.' });
       return;
     }
 
     writeSchools(filtered);
-    res.json({ deleted: targetKey });
+    res.json({ deleted: targetId });
   });
 
   app.get('/api/export-files', (_req, res) => {

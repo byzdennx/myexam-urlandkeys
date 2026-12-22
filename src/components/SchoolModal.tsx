@@ -1,6 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshCw, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { SchoolEntry } from '../types';
+
+export interface SchoolFormData {
+  id?: string;
+  school_name: string;
+  url: string;
+  support_phone: string;
+  active: boolean;
+}
 
 interface SchoolModalProps {
   isOpen: boolean;
@@ -9,16 +17,7 @@ interface SchoolModalProps {
   submitting: boolean;
   serverError: string | null;
   onClose: () => void;
-  onSubmit: (entry: SchoolEntry, originalKey?: string) => Promise<void>;
-}
-
-function generateRandomKey(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let suffix = '';
-  for (let i = 0; i < 8; i += 1) {
-    suffix += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return `MYX-${suffix}`;
+  onSubmit: (entry: SchoolFormData, targetId?: string) => Promise<void>;
 }
 
 export function SchoolModal({
@@ -30,23 +29,23 @@ export function SchoolModal({
   onClose,
   onSubmit,
 }: SchoolModalProps) {
-  const [accessKey, setAccessKey] = useState('');
   const [schoolName, setSchoolName] = useState('');
   const [url, setUrl] = useState('');
+  const [supportPhone, setSupportPhone] = useState('');
   const [active, setActive] = useState(true);
   const [localError, setLocalError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     if (initialEntry) {
-      setAccessKey(initialEntry.access_key);
       setSchoolName(initialEntry.school_name);
       setUrl(initialEntry.url);
+      setSupportPhone(initialEntry.support_phone || '');
       setActive(initialEntry.active);
     } else {
-      setAccessKey(generateRandomKey());
       setSchoolName('');
       setUrl('https://');
+      setSupportPhone('');
       setActive(true);
     }
     setLocalError(null);
@@ -58,20 +57,15 @@ export function SchoolModal({
     e.preventDefault();
     setLocalError(null);
 
-    const normalizedKey = accessKey.trim().toUpperCase();
     const trimmedName = schoolName.trim();
     const trimmedUrl = url.trim().replace(/\/+$/, '');
+    const trimmedPhone = supportPhone.trim().replace(/\s+/g, ' ');
 
-    if (!/^[A-Z0-9_-]{3,40}$/.test(normalizedKey)) {
-      setLocalError(
-        'Kode akses harus 3–40 karakter (huruf kapital, angka, tanda hubung, atau garis bawah).'
-      );
-      return;
-    }
     if (trimmedName.length < 2) {
       setLocalError('Nama sekolah wajib diisi minimal 2 karakter.');
       return;
     }
+
     try {
       const parsed = new URL(trimmedUrl);
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
@@ -83,14 +77,20 @@ export function SchoolModal({
       return;
     }
 
+    if (trimmedPhone && !/^[+\d][\d\s()-]{5,24}$/.test(trimmedPhone)) {
+      setLocalError('Format nomor telepon support tidak valid (6–25 karakter angka, +, -, spasi).');
+      return;
+    }
+
     await onSubmit(
       {
-        access_key: normalizedKey,
+        id: initialEntry?.id || undefined,
         school_name: trimmedName,
         url: trimmedUrl,
+        support_phone: trimmedPhone,
         active,
       },
-      initialEntry?.access_key
+      initialEntry?.id || undefined
     );
   };
 
@@ -129,35 +129,6 @@ export function SchoolModal({
           )}
 
           <div>
-            <label htmlFor="access-key-input" className="block text-sm font-medium text-slate-700">
-              Kode Akses Sekolah
-            </label>
-            <div className="mt-1.5 flex gap-2">
-              <input
-                id="access-key-input"
-                type="text"
-                value={accessKey}
-                onChange={(e) => setAccessKey(e.target.value.toUpperCase())}
-                placeholder="MYX-8K4P2M9Q"
-                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
-                required
-              />
-              <button
-                type="button"
-                onClick={() => setAccessKey(generateRandomKey())}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Buat Kode
-              </button>
-            </div>
-            <p className="mt-1 text-xs text-slate-500">
-              Otomatis dinormalisasi ke huruf kapital untuk pencocokan parameter{' '}
-              <code className="font-mono text-slate-700">?keys=</code>.
-            </p>
-          </div>
-
-          <div>
             <label htmlFor="school-name-input" className="block text-sm font-medium text-slate-700">
               Nama Sekolah
             </label>
@@ -174,7 +145,7 @@ export function SchoolModal({
 
           <div>
             <label htmlFor="server-url-input" className="block text-sm font-medium text-slate-700">
-              URL Server Mandiri
+              URL Server Sekolah
             </label>
             <input
               id="server-url-input"
@@ -185,6 +156,23 @@ export function SchoolModal({
               className="mt-1.5 w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
               required
             />
+          </div>
+
+          <div>
+            <label htmlFor="support-phone-input" className="block text-sm font-medium text-slate-700">
+              Nomor Telepon Support Sekolah
+            </label>
+            <input
+              id="support-phone-input"
+              type="tel"
+              value={supportPhone}
+              onChange={(e) => setSupportPhone(e.target.value)}
+              placeholder="0812-3456-7890"
+              className="mt-1.5 w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Kontak operator atau admin server sekolah yang dapat dihubungi.
+            </p>
           </div>
 
           <div className="flex items-center justify-between border-t border-slate-100 pt-4">
@@ -247,9 +235,9 @@ export function DeleteSchoolModal({ entry, submitting, onCancel, onConfirm }: De
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-slate-600">
           Anda akan menghapus <span className="font-semibold text-slate-900">{entry.school_name}</span>{' '}
-          dengan kode akses{' '}
-          <code className="font-mono text-xs text-slate-900">{entry.access_key}</code>. Aplikasi
-          MyExam Student tidak akan bisa lagi memetakan kode ini.
+          dengan URL server{' '}
+          <code className="font-mono text-xs text-slate-900">{entry.url}</code>. Aplikasi
+          MyExam Student tidak akan lagi menampilkan server sekolah ini.
         </p>
         <div className="mt-5 flex items-center justify-end gap-3">
           <button

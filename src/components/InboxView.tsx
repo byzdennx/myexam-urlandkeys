@@ -6,6 +6,7 @@ import {
   Copy,
   ExternalLink,
   Pencil,
+  Phone,
   Plus,
   Search,
   Send,
@@ -52,7 +53,7 @@ export function InboxView({
   const [showSimulator, setShowSimulator] = useState(false);
   const [reqSchoolName, setReqSchoolName] = useState('');
   const [reqServerUrl, setReqServerUrl] = useState('https://');
-  const [reqAccessCode, setReqAccessCode] = useState('');
+  const [reqSupportPhone, setReqSupportPhone] = useState('');
   const [submittingReq, setSubmittingReq] = useState(false);
   const [reqFeedback, setReqFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -69,15 +70,15 @@ export function InboxView({
       if (!q) return true;
       return (
         item.nama_sekolah.toLowerCase().includes(q) ||
-        item.access_code.toLowerCase().includes(q) ||
-        item.url_server.toLowerCase().includes(q)
+        item.url_server.toLowerCase().includes(q) ||
+        item.telepon_support.toLowerCase().includes(q)
       );
     });
   }, [inbox, searchQuery, filter]);
 
   const handleCopyReqEndpoint = async () => {
     try {
-      const endpoint = `${window.location.origin}/api/req?nama_sekolah=&url_server=&access_code=`;
+      const endpoint = `${window.location.origin}/api/req?nama_sekolah=&url_server=&telepon_support=`;
       await navigator.clipboard.writeText(endpoint);
       setCopiedEndpoint(true);
       window.setTimeout(() => setCopiedEndpoint(false), 1500);
@@ -95,7 +96,7 @@ export function InboxView({
       const params = new URLSearchParams({
         nama_sekolah: reqSchoolName.trim(),
         url_server: reqServerUrl.trim(),
-        access_code: reqAccessCode.trim(),
+        telepon_support: reqSupportPhone.trim(),
       });
       const res = await fetch(`/api/req?${params.toString()}`, {
         method: 'POST',
@@ -111,7 +112,7 @@ export function InboxView({
 
       setReqSchoolName('');
       setReqServerUrl('https://');
-      setReqAccessCode('');
+      setReqSupportPhone('');
       setReqFeedback({
         type: 'ok',
         text: 'Permintaan berhasil masuk ke inbox.',
@@ -189,7 +190,7 @@ export function InboxView({
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama sekolah, access_code, atau URL..."
+              placeholder="Cari nama sekolah, URL server, atau telepon..."
               aria-label="Cari inbox permintaan"
               className="w-full rounded-md border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
             />
@@ -243,9 +244,9 @@ export function InboxView({
             Kirim Request ke POST /api/req
           </h2>
           <p className="mt-1 text-xs text-slate-500">
-            Mengirim parameter query{' '}
+            Mengirim parameter{' '}
             <code className="font-mono text-slate-700">
-              ?nama_sekolah=&amp;url_server=&amp;access_code=
+              ?nama_sekolah=&amp;url_server=&amp;telepon_support=
             </code>{' '}
             langsung ke backend Railway.
           </p>
@@ -286,11 +287,11 @@ export function InboxView({
               className="rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
             />
             <input
-              type="text"
-              value={reqAccessCode}
-              onChange={(e) => setReqAccessCode(e.target.value.toUpperCase())}
-              placeholder="MYX-XXXX1234"
-              aria-label="Access Code"
+              type="tel"
+              value={reqSupportPhone}
+              onChange={(e) => setReqSupportPhone(e.target.value)}
+              placeholder="0812-3456-7890"
+              aria-label="Telepon Support Sekolah"
               required
               className="rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
             />
@@ -325,9 +326,9 @@ export function InboxView({
           <div className="divide-y divide-slate-100">
             {[1, 2, 3].map((row) => (
               <div key={row} className="flex h-12 items-center gap-4 px-5">
-                <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
                 <div className="h-4 w-48 animate-pulse rounded bg-slate-200" />
                 <div className="h-4 flex-1 animate-pulse rounded bg-slate-100" />
+                <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
               </div>
             ))}
           </div>
@@ -348,9 +349,9 @@ export function InboxView({
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-                  <th className="px-5 py-3">Access Code</th>
                   <th className="px-5 py-3">Nama Sekolah</th>
                   <th className="px-5 py-3">URL Server</th>
+                  <th className="px-5 py-3">Telepon Support</th>
                   <th className="px-5 py-3">Status</th>
                   <th className="px-5 py-3 text-right">Aksi Setup</th>
                 </tr>
@@ -364,12 +365,6 @@ export function InboxView({
                       key={item.id}
                       className="h-12 transition-colors hover:bg-slate-50/80"
                     >
-                      <td className="px-5 py-2.5 whitespace-nowrap">
-                        <code className="font-mono text-xs font-semibold text-slate-900">
-                          {item.access_code}
-                        </code>
-                      </td>
-
                       <td className="px-5 py-2.5 font-medium text-slate-900">
                         {item.nama_sekolah}
                       </td>
@@ -389,6 +384,17 @@ export function InboxView({
                           <span className="font-mono text-xs text-slate-600">
                             {item.url_server}
                           </span>
+                        )}
+                      </td>
+
+                      <td className="px-5 py-2.5 whitespace-nowrap">
+                        {item.telepon_support ? (
+                          <span className="inline-flex items-center gap-1.5 font-mono text-xs text-slate-700 tabular-nums">
+                            <Phone className="h-3 w-3 text-slate-400" />
+                            {item.telepon_support}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
                         )}
                       </td>
 

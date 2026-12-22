@@ -4,9 +4,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export interface SchoolEntry {
-  access_key: string;
-  url: string;
+  id: string;
   school_name: string;
+  url: string;
+  support_phone: string;
   active: boolean;
 }
 
@@ -14,7 +15,7 @@ export interface InboxEntry {
   id: string;
   nama_sekolah: string;
   url_server: string;
-  access_code: string;
+  telepon_support: string;
   created_at: string;
   status: 'pending' | 'added';
 }
@@ -22,7 +23,7 @@ export interface InboxEntry {
 export interface ValidationResult {
   valid: boolean;
   error?: string;
-  normalized?: SchoolEntry;
+  normalized?: Omit<SchoolEntry, 'id'> & { id?: string };
 }
 
 export interface InboxValidationResult {
@@ -31,7 +32,7 @@ export interface InboxValidationResult {
   normalized?: {
     nama_sekolah: string;
     url_server: string;
-    access_code: string;
+    telepon_support: string;
   };
 }
 
@@ -42,27 +43,31 @@ export interface ViewsQueryResult {
 
 const DEFAULT_SCHOOLS: SchoolEntry[] = [
   {
-    access_key: 'MYX-8K4P2M9Q',
-    url: 'https://exam.sman1nusantara.sch.id',
+    id: 'sch-sman1nusantara',
     school_name: 'SMA Negeri 1 Nusantara',
+    url: 'https://exam.sman1nusantara.sch.id',
+    support_phone: '021-5550101',
     active: true,
   },
   {
-    access_key: 'MYX-9B2C7D4E',
-    url: 'https://ujian.smkn2merdeka.sch.id',
+    id: 'sch-smkn2merdeka',
     school_name: 'SMK Negeri 2 Merdeka',
+    url: 'https://ujian.smkn2merdeka.sch.id',
+    support_phone: '022-7204112',
     active: true,
   },
   {
-    access_key: 'MYX-4F7A1C8R',
-    url: 'https://cbt.man2cempaka.sch.id',
+    id: 'sch-man2cempaka',
     school_name: 'MAN 2 Cempaka Putih',
+    url: 'https://cbt.man2cempaka.sch.id',
+    support_phone: '021-4240988',
     active: true,
   },
   {
-    access_key: 'MYX-6T3W9L5P',
-    url: 'https://asesmen.smpn5harapan.sch.id',
-    school_name: 'SMP Negeri 5 Harapan Bangsa',
+    id: 'sch-konsolex123',
+    school_name: 'SMK BISA SMK HEBAT',
+    url: 'https://konsolex123-production.up.railway.app',
+    support_phone: '0812-3456-7890',
     active: true,
   },
 ];
@@ -90,7 +95,9 @@ export function resolveDataDir(): string {
   return path.resolve(resolveProjectRoot(), 'data');
 }
 
-function getSafeDataFile(filename: 'schools.json' | 'inbox.json' | 'schools.json.tmp' | 'inbox.json.tmp'): {
+function getSafeDataFile(
+  filename: 'schools.json' | 'inbox.json' | 'schools.json.tmp' | 'inbox.json.tmp'
+): {
   dataDir: string;
   filePath: string;
 } {
@@ -121,13 +128,6 @@ function ensureVolumeSeeded(): void {
   }
 }
 
-export function normalizeAccessKey(raw: unknown): string {
-  if (typeof raw !== 'string') {
-    return '';
-  }
-  return raw.trim().toUpperCase();
-}
-
 export function isValidHttpUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl.trim());
@@ -137,18 +137,32 @@ export function isValidHttpUrl(rawUrl: string): boolean {
   }
 }
 
+export function normalizeUrl(rawUrl: string): string {
+  return rawUrl.trim().replace(/\/+$/, '');
+}
+
+export function normalizePhone(rawPhone: unknown): string {
+  if (typeof rawPhone !== 'string') return '';
+  return rawPhone.trim().replace(/\s+/g, ' ');
+}
+
+export function isValidSupportPhone(phone: string): boolean {
+  return /^[+\d][\d\s()-]{5,24}$/.test(phone);
+}
+
+function makeSchoolId(rawId: unknown, url: string): string {
+  if (typeof rawId === 'string' && rawId.trim()) {
+    return rawId.trim();
+  }
+  const digest = crypto.createHash('sha1').update(url.toLowerCase()).digest('hex').slice(0, 10);
+  return `sch-${digest}`;
+}
+
 export function validateSchoolEntry(input: Partial<SchoolEntry>): ValidationResult {
-  const access_key = normalizeAccessKey(input.access_key);
   const school_name = typeof input.school_name === 'string' ? input.school_name.trim() : '';
   const rawUrl = typeof input.url === 'string' ? input.url.trim() : '';
+  const support_phone = normalizePhone(input.support_phone);
   const active = input.active !== false;
-
-  if (!access_key || !/^[A-Z0-9_-]{3,40}$/.test(access_key)) {
-    return {
-      valid: false,
-      error: 'Kode akses harus 3–40 karakter (huruf kapital, angka, tanda hubung, atau garis bawah).',
-    };
-  }
 
   if (!school_name || school_name.length < 2 || school_name.length > 120) {
     return {
@@ -164,14 +178,22 @@ export function validateSchoolEntry(input: Partial<SchoolEntry>): ValidationResu
     };
   }
 
-  const cleanUrl = rawUrl.replace(/\/+$/, '');
+  if (support_phone && !isValidSupportPhone(support_phone)) {
+    return {
+      valid: false,
+      error: 'Format nomor telepon support tidak valid (6–25 karakter angka, +, -, spasi).',
+    };
+  }
+
+  const cleanUrl = normalizeUrl(rawUrl);
 
   return {
     valid: true,
     normalized: {
-      access_key,
-      url: cleanUrl,
+      id: typeof input.id === 'string' && input.id.trim() ? input.id.trim() : undefined,
       school_name,
+      url: cleanUrl,
+      support_phone,
       active,
     },
   };
@@ -180,11 +202,11 @@ export function validateSchoolEntry(input: Partial<SchoolEntry>): ValidationResu
 export function validateInboxRequest(input: {
   nama_sekolah?: unknown;
   url_server?: unknown;
-  access_code?: unknown;
+  telepon_support?: unknown;
 }): InboxValidationResult {
   const nama_sekolah = typeof input.nama_sekolah === 'string' ? input.nama_sekolah.trim() : '';
   const rawUrl = typeof input.url_server === 'string' ? input.url_server.trim() : '';
-  const access_code = normalizeAccessKey(input.access_code);
+  const telepon_support = normalizePhone(input.telepon_support);
 
   if (!nama_sekolah || nama_sekolah.length < 2 || nama_sekolah.length > 120) {
     return {
@@ -200,11 +222,11 @@ export function validateInboxRequest(input: {
     };
   }
 
-  if (!access_code || !/^[A-Z0-9_-]{3,40}$/.test(access_code)) {
+  if (!telepon_support || !isValidSupportPhone(telepon_support)) {
     return {
       valid: false,
       error:
-        'Parameter access_code wajib diisi 3–40 karakter (huruf kapital, angka, tanda hubung, atau garis bawah).',
+        'Parameter telepon_support wajib diisi nomor telepon yang valid (6–25 karakter angka, +, -, spasi).',
     };
   }
 
@@ -212,8 +234,8 @@ export function validateInboxRequest(input: {
     valid: true,
     normalized: {
       nama_sekolah,
-      url_server: rawUrl.replace(/\/+$/, ''),
-      access_code,
+      url_server: normalizeUrl(rawUrl),
+      telepon_support,
     },
   };
 }
@@ -223,14 +245,20 @@ function sanitizeSchoolEntries(parsed: unknown): SchoolEntry[] {
     return DEFAULT_SCHOOLS;
   }
   return parsed
-    .filter((item): item is SchoolEntry => Boolean(item && typeof item === 'object'))
-    .map((item) => ({
-      access_key: normalizeAccessKey(item.access_key),
-      url: typeof item.url === 'string' ? item.url.trim().replace(/\/+$/, '') : '',
-      school_name: typeof item.school_name === 'string' ? item.school_name.trim() : '',
-      active: item.active !== false,
-    }))
-    .filter((item) => item.access_key && item.url && item.school_name);
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item) => {
+      const cleanUrl = typeof item.url === 'string' ? normalizeUrl(item.url) : '';
+      const schoolName = typeof item.school_name === 'string' ? item.school_name.trim() : '';
+      const supportPhone = normalizePhone(item.support_phone);
+      return {
+        id: makeSchoolId(item.id, cleanUrl || schoolName),
+        school_name: schoolName,
+        url: cleanUrl,
+        support_phone: supportPhone,
+        active: item.active !== false,
+      };
+    })
+    .filter((item) => item.url && item.school_name);
 }
 
 export function readSchools(): SchoolEntry[] {
@@ -257,6 +285,10 @@ export function writeSchools(entries: SchoolEntry[]): void {
   fs.renameSync(tmpFile, filePath);
 }
 
+export function createSchoolId(): string {
+  return `sch-${crypto.randomUUID().slice(0, 8)}`;
+}
+
 export function readInbox(): InboxEntry[] {
   try {
     ensureVolumeSeeded();
@@ -270,19 +302,19 @@ export function readInbox(): InboxEntry[] {
       return [];
     }
     return parsed
-      .filter((item): item is InboxEntry => Boolean(item && typeof item === 'object'))
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
       .map((item) => ({
-        id: typeof item.id === 'string' && item.id ? item.id : crypto.randomUUID(),
+        id: typeof item.id === 'string' && item.id ? item.id : `req-${crypto.randomUUID().slice(0, 8)}`,
         nama_sekolah: typeof item.nama_sekolah === 'string' ? item.nama_sekolah.trim() : '',
-        url_server: typeof item.url_server === 'string' ? item.url_server.trim().replace(/\/+$/, '') : '',
-        access_code: normalizeAccessKey(item.access_code),
+        url_server: typeof item.url_server === 'string' ? normalizeUrl(item.url_server) : '',
+        telepon_support: normalizePhone(item.telepon_support ?? item.no_telp ?? item.support_phone),
         created_at:
           typeof item.created_at === 'string' && item.created_at
             ? item.created_at
             : new Date().toISOString(),
         status: item.status === 'added' ? ('added' as const) : ('pending' as const),
       }))
-      .filter((item) => item.nama_sekolah && item.url_server && item.access_code);
+      .filter((item) => item.nama_sekolah && item.url_server);
   } catch {
     return [];
   }
@@ -301,13 +333,13 @@ export function writeInbox(entries: InboxEntry[]): void {
 export function createInboxEntry(input: {
   nama_sekolah: string;
   url_server: string;
-  access_code: string;
+  telepon_support: string;
 }): InboxEntry {
   const entry: InboxEntry = {
     id: `req-${crypto.randomUUID().slice(0, 8)}`,
     nama_sekolah: input.nama_sekolah,
     url_server: input.url_server,
-    access_code: input.access_code,
+    telepon_support: input.telepon_support,
     created_at: new Date().toISOString(),
     status: 'pending',
   };
@@ -316,30 +348,35 @@ export function createInboxEntry(input: {
   return entry;
 }
 
-export function queryViews(rawKeys: unknown): ViewsQueryResult {
+export function queryViews(rawQuery: unknown): ViewsQueryResult {
   const schools = readSchools();
   const activeSchools = schools.filter((entry) => entry.active !== false);
 
-  const keyParam = Array.isArray(rawKeys) ? rawKeys[0] : rawKeys;
-  const normalizedKey = normalizeAccessKey(keyParam);
+  const queryParam = Array.isArray(rawQuery) ? rawQuery[0] : rawQuery;
+  const normalizedQuery = typeof queryParam === 'string' ? queryParam.trim().toLowerCase() : '';
 
-  if (!normalizedKey) {
+  if (!normalizedQuery) {
     return {
       status: 200,
       body: activeSchools,
     };
   }
 
-  const matched = activeSchools.find((entry) => entry.access_key === normalizedKey);
-  if (!matched) {
+  const matched = activeSchools.filter(
+    (entry) =>
+      entry.school_name.toLowerCase().includes(normalizedQuery) ||
+      entry.url.toLowerCase().includes(normalizedQuery)
+  );
+
+  if (matched.length === 0) {
     return {
       status: 404,
-      body: { error: 'Kode akses tidak ditemukan.' },
+      body: { error: 'Sekolah tidak ditemukan.' },
     };
   }
 
   return {
     status: 200,
-    body: [matched],
+    body: matched,
   };
 }
